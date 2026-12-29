@@ -1,6 +1,8 @@
 # CDash Status
 
-A GitHub Action that sets CDash status for your commits.
+A GitHub Action that sets CDash status for your commits including Pull Requests.
+
+<img width="781" height="44" alt="cdash_status" src="https://github.com/user-attachments/assets/3f798637-3db7-45d8-af13-88e2d715fd4f" />
 
 [![Release](https://img.shields.io/github/v/release/Kitware/cdash-status)](https://github.com/Kitware/cdash-status/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -8,18 +10,23 @@ A GitHub Action that sets CDash status for your commits.
 ## Usage
 
 ```yaml
-- uses: Kitware/cdash-status@v1
+- uses: Kitware/cdash-status@v3
   with:
     project: "MyProject"
 ```
 
 ## Inputs
 
-| Input         | Description                           | Required | Default          |
-|---------------|---------------------------------------|----------|------------------|
-| github_token  | GitHub token for API access           | No       | github.token     |
-| project       | CDash project name                    | Yes      | -                |
-| repository    | GitHub repository in format owner/repo| No       | github.repository|
+| Input        | Description                                  | Required | Default                | Allowed characters                                  |
+|--------------|----------------------------------------------|----------|------------------------|-----------------------------------------------------|
+| project      | CDash project name                           | Yes      | -                      | letters, digits, space, `.` `_` `-`                 |
+| github_token | GitHub token for API access                  | No       | `github.token`         | any (never parsed as code)                          |
+| base_url     | CDash site base URL                          | No       | `https://open.cdash.org` | `http(s)://host[:port][/path]`, path: letters, digits, `.` `_` `~` `/` `-` |
+| status_name  | GitHub status check name                     | No       | `cdash`                | letters, digits, space, `.` `_` `:` `/` `-`         |
+
+The status is always posted to the repository the workflow runs in
+(`github.repository`). Values outside the allowed characters make the action
+fail before any request is sent.
 
 The commit SHA is automatically detected based on the event type:
 - For pull requests: `github.event.pull_request.head.sha` is used
@@ -27,22 +34,42 @@ The commit SHA is automatically detected based on the event type:
 
 ## Example workflow
 
+Put the workflow in its own file, `.github/workflows/cdash-status.yml`. Do not add this job to a workflow that does other work. The job runs with a `statuses: write` token under `pull_request_target`, so keeping it isolated in a dedicated workflow ensures no other job or step shares that trigger or token, which is what keeps this setup secure.
+
 ```yaml
-name: CDash Integration
+name: cdash-status
 on:
   push:
   pull_request_target:
 
+permissions:
+  contents: read
+
 jobs:
-  cdash:
+  create_cdash_status:
     runs-on: ubuntu-latest
+    permissions:
+      statuses: write
     steps:
-      - uses: actions/checkout@v4
-      - name: CDash Status
-        uses: Kitware/cdash-status@v1
+      - uses: Kitware/cdash-status@v3
         with:
-          project: "MyProject"
+          project: "Your CDASH project"
 ```
+
+The action does not need the repository contents, so do not add `actions/checkout`
+to this job. Checking out the pull request head under `pull_request_target`
+while holding a write token is insecure. The action only requires the
+`statuses: write` permission, which covers both listing and posting statuses.
+Declaring `permissions:` explicitly matters because some
+repositories default the token to write access for all scopes, and the block
+restricts it to just this one.
+
+### Default policy for `pull_request_target`
+
+GitHub blocks workflows triggered by `pull_request_target` in public repositories that have no applicable Actions event policy (the [default policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)). It does not apply to private or internal repositories, and it does not override a policy you have already configured. GitHub enforces it from December 2, 2026 for repositories that were using the default. In a public repository, the `pull_request_target` trigger in the example above then needs an Actions event policy that explicitly allows it, otherwise the status is not posted for pull requests. Allowing the event is safe here because the workflow never checks out or runs pull request code.
+
+Since the action runs with a write token, consider pinning it to a full commit
+SHA (`Kitware/cdash-status@<full-sha>`) instead of a tag such as `@v3`.
 
 ## Contributing
 
